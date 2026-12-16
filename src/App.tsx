@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { GameProvider, useGame } from './game';
 import { STAGES } from './engine/config';
-import { endDay, fmt, isBankrupt, processNextCustomer, startDay } from './engine/engine';
+import { endDay, fmt, isBankrupt, processNextCustomer, spentOfDay, startDay } from './engine/engine';
 import { clearSave, newGame } from './engine/storage';
 import { StoreTab } from './components/StoreTab';
 import { ProductsTab } from './components/ProductsTab';
@@ -72,6 +72,8 @@ function Shell() {
   };
   const todayRevenue = Object.values(ds.stats).reduce((a, x) => a + x.revenue, 0);
   const lastDay = game.daySummaries[game.daySummaries.length - 1];
+  const spentToday = spentOfDay(game, game.day);
+  const spentYesterday = lastDay ? lastDay.purchases + lastDay.expenses : 0;
   const bankrupt = isBankrupt(game);
 
   const openOps = (opId: number) => {
@@ -95,7 +97,14 @@ function Shell() {
         <div className="kpis">
           <Kpi label="День" value={String(game.day)} hint={ds.inProgress ? `идёт · ${ds.idx}/${ds.queue.length}` : 'не начат'} />
           <Kpi label="Касса бизнеса" value={fmt(game.cash)} tone={game.cash < 0 ? 'bad' : 'main'} hint="деньги магазина(ов)" />
-          <Kpi label="Сегодня выручка" value={fmt(ds.inProgress ? todayRevenue : 0)} hint={lastDay ? `вчера ${fmt(lastDay.revenue)}` : '—'} />
+          <Kpi label="Выручка сегодня" value={fmt(ds.inProgress ? todayRevenue : 0)} hint={lastDay ? `вчера ${fmt(lastDay.revenue)}` : '—'} />
+          <Kpi
+            label="Потрачено сегодня"
+            value={fmt(spentToday.total)}
+            tone={spentToday.total > 0 ? 'spent' : undefined}
+            hint={spentToday.total ? [spentToday.purchases && `товар ${fmt(spentToday.purchases)}`, spentToday.expenses && `аренда ${fmt(spentToday.expenses)}`].filter(Boolean).join(' + ') : lastDay ? `вчера ${fmt(spentYesterday)}` : '—'}
+            title={`Закупки (вручную и по правилам): ${fmt(spentToday.purchases)}\nАренда и зарплата: ${fmt(spentToday.expenses)}\nВчера всего: ${fmt(spentYesterday)}\nВложения в расширение сюда не входят.`}
+          />
           <Kpi label="Кошелёк владельца" value={fmt(game.ownerWallet)} tone="owner" hint="забрано себе, не в бизнесе" />
         </div>
 
@@ -198,9 +207,9 @@ function Shell() {
   );
 }
 
-function Kpi({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: 'main' | 'bad' | 'owner' }) {
+function Kpi({ label, value, hint, tone, title }: { label: string; value: string; hint?: string; tone?: 'main' | 'bad' | 'owner' | 'spent'; title?: string }) {
   return (
-    <div className={`kpi ${tone ?? ''}`}>
+    <div className={`kpi ${tone ?? ''}`} title={title ?? (hint ? `${label}: ${value} (${hint})` : undefined)}>
       <div className="kpi-label">{label}</div>
       <div className="kpi-value">{value}</div>
       {hint && <div className="kpi-hint">{hint}</div>}

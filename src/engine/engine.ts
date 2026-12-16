@@ -15,6 +15,11 @@ import {
   MAX_STORES,
   OPEN_CHAIN,
   PRICE_ELASTICITY,
+  PRICING_DEFAULTS,
+  PRICING_LEADER_FACTOR,
+  PRICING_LOWER_MIN_REFUSED,
+  PRICING_MIN_MARKUP,
+  PRICING_RAISE_MAX_REFUSED,
   PRODUCTS,
   STAGES,
   START_CAPITAL,
@@ -41,6 +46,8 @@ import type {
 } from './types';
 
 export const STATE_VERSION = 1;
+
+export const defaultPricing = (): GameState['pricing'] => ({ ...PRICING_DEFAULTS, window: {}, log: [], nextId: 1 });
 
 // ---------- Случайные числа (детерминированные, зерно хранится в состоянии) ----------
 export function rand(s: GameState): number {
@@ -77,6 +84,7 @@ export function createInitialState(seed = 12345): GameState {
     automationLog: [],
     nextAutoEventId: 1,
     adaptation: { ...ADAPTATION_DEFAULTS, forecasts: {}, history: [] },
+    pricing: defaultPricing(),
     dayState: emptyDayState(),
     daySummaries: [],
     totals: { revenue: 0 },
@@ -242,7 +250,7 @@ export function startDay(s: GameState) {
     perStore.push(list);
     ds.stats[store.id] = { customers: n, served: 0, revenue: 0, lostNoStock: 0, lostPrice: 0 };
     ds.demand[store.id] = {};
-    for (const p of assortment) ds.demand[store.id][p.id] = { sold: 0, lost: 0 };
+    for (const p of assortment) ds.demand[store.id][p.id] = { sold: 0, lost: 0, refused: 0 };
   }
   // Перемешиваем очереди разных магазинов, чтобы в сети покупатели шли вперемешку
   const queue = perStore.flat();
@@ -273,6 +281,7 @@ export function processNextCustomer(s: GameState): CustomerResult | null {
     if (rand(s) > willingness) {
       res.tooExpensive.push(w.productId);
       stats.lostPrice += w.qty;
+      dem.refused += w.qty;
       continue;
     }
     if (it.qty <= 0) {
@@ -315,7 +324,6 @@ export function endDay(s: GameState) {
   while (processNextCustomer(s)) {
     /* дообслужить оставшихся */
   }
-  const firstOpId = s.nextOpId;
   // 1. Расходы
   for (const store of s.stores) {
     const cfg = STORE_TYPES[store.type];
@@ -328,8 +336,11 @@ export function endDay(s: GameState) {
   updateForecasts(s);
   // 3. Автоматизация
   const autoCount = runAutomation(s);
-  // 4. Итоги дня
-  const dayOps = s.ops.slice(s.ops.length - (s.nextOpId - firstOpId));
+  // 4. Автоцены (меняют цены только на будущие продажи)
+  runAutoPricing(s);
+  // 5. Итоги дня
+  // Все операции текущего дня, включая ручные закупки до открытия и автозаказы вечером
+  const dayOps = opsOfDay(s, s.day);
   const st = Object.values(ds.stats);
   s.daySummaries.push({
     day: s.day,
@@ -371,6 +382,124 @@ export function simulateDays(s: GameState, days: number) {
     'success',
     `Сгенерировано ${days} дн.: ${s.ops.length - opsBefore} операций, выручка ${fmt(s.totals.revenue - revenueBefore)}. Сверьте итоги на вкладке «Отчёт».`,
   );
+}
+
+/** Операции одного дня (журнал упорядочен по дням, поэтому идём с конца). */
+export function opsOfDay(s: GameState, day: number): Operation[] {
+  const out: Operation[] = [];
+  for (let i = s.ops.length - 1; i >= 0 && s.ops[i].day >= day; i--) if (s.ops[i].day === day) out.push(s.ops[i]);
+  return out.reverse();
+}
+
+/** Сколько потрачено за день: закупки + аренда + зарплата (вложения в расширение не входят). */
+export function spentOfDay(s: GameState, day: number) {
+  let purchases = 0;
+  let expenses = 0;
+  for (const o of opsOfDay(s, day)) {
+    if (o.type === 'purchase') purchases -= o.amount;
+    else if (o.type === 'expense') expenses -= o.amount;
+  }
+  return { purchases, expenses, total: purchases + expenses };
+}
+
+// ---------- Автоцены ----------
+/**
+ * Данные копятся всегда (даже если автоцены выключены), решение принимается раз в periodDays дней:
+ *  - лидер продаж (продано ≥ 1.2 × среднего по точке) и «дорого» говорят < 20% → цена +stepPct;
+ *  - «дорого» говорят > 40% желающих → цена −stepPct (откат слишком высокой цены);
+ *  - цена не выше закупочной × maxMarkup и не ниже закупочной × 1.2.
+ */
+function runAutoPricing(s: GameState) {
+  const pr = s.pricing;
+  for (const [storeId, byProduct] of Object.entries(s.dayState.demand)) {
+    const w = (pr.window[storeId] ??= { days: 0, byProduct: {} });
+    w.days++;
+    for (const [pid, d] of Object.entries(byProduct)) {
+      const acc = (w.byProduct[pid] ??= { sold: 0, refused: 0 });
+      acc.sold += d.sold;
+      acc.refused += d.refused;
+    }
+    if (w.days < pr.periodDays) continue;
+    if (pr.enabled) applyPriceDecisions(s, storeId, w.byProduct);
+    pr.window[storeId] = { days: 0, byProduct: {} }; // новый период наблюдения
+  }
+}
+
+export interface PriceDecision {
+  productId: string;
+  sold: number;
+  refusedPct: number;
+  leader: boolean;
+  action: 'raise' | 'lower' | 'keep';
+  newPrice: number;
+  reason: string;
+}
+
+/** Что решат автоцены по накопленным данным (используется и для предпросмотра в интерфейсе). */
+export function priceDecisions(s: GameState, storeId: string, byProduct: Record<string, { sold: number; refused: number }>): PriceDecision[] {
+  const store = getStore(s, storeId);
+  const pids = Object.keys(store.stock);
+  const avg = pids.reduce((a, pid) => a + (byProduct[pid]?.sold ?? 0), 0) / Math.max(1, pids.length);
+  return pids.map((pid) => {
+    const p = productById(pid);
+    const it = store.stock[pid];
+    const { sold, refused } = byProduct[pid] ?? { sold: 0, refused: 0 };
+    const refusedShare = sold + refused ? refused / (sold + refused) : 0;
+    const leader = sold > 0 && sold >= avg * PRICING_LEADER_FACTOR;
+    const step = s.pricing.stepPct / 100;
+    const cap = Math.round((p.cost * s.pricing.maxMarkup) / 10) * 10;
+    const floor = Math.ceil((p.cost * PRICING_MIN_MARKUP) / 10) * 10;
+    const base = { productId: pid, sold, refusedPct: Math.round(refusedShare * 100), leader };
+    if (refusedShare > PRICING_LOWER_MIN_REFUSED) {
+      const np = Math.max(floor, Math.round((it.price * (1 - step)) / 10) * 10);
+      if (np < it.price) return { ...base, action: 'lower', newPrice: np, reason: `«дорого» сказали ${base.refusedPct}% желающих (> 40%)` };
+    }
+    if (leader && refusedShare < PRICING_RAISE_MAX_REFUSED) {
+      const np = Math.min(cap, Math.max(it.price + 10, Math.round((it.price * (1 + step)) / 10) * 10));
+      if (np > it.price) return { ...base, action: 'raise', newPrice: np, reason: `лидер продаж: ${sold} шт. при среднем ${avg.toFixed(0)}, «дорого» — ${base.refusedPct}%` };
+      return { ...base, action: 'keep', newPrice: it.price, reason: `лидер, но цена уже у потолка ${fmt(cap)}` };
+    }
+    return {
+      ...base,
+      action: 'keep',
+      newPrice: it.price,
+      reason: leader ? `лидер, но «дорого» — ${base.refusedPct}% (нужно < 20%)` : `не лидер (${sold} шт., нужно ≥ ${Math.ceil(avg * PRICING_LEADER_FACTOR)})`,
+    };
+  });
+}
+
+function applyPriceDecisions(s: GameState, storeId: string, byProduct: Record<string, { sold: number; refused: number }>) {
+  const store = getStore(s, storeId);
+  const changed: string[] = [];
+  for (const d of priceDecisions(s, storeId, byProduct)) {
+    if (d.action === 'keep') continue;
+    const before = store.stock[d.productId].price;
+    store.stock[d.productId].price = d.newPrice;
+    s.pricing.log.push({
+      id: s.pricing.nextId++, day: s.day, storeId, productId: d.productId, before, after: d.newPrice, sold: d.sold, refusedPct: d.refusedPct, reason: d.reason,
+    });
+    const p = productById(d.productId);
+    changed.push(`${p.emoji} ${fmt(before)} → ${fmt(d.newPrice)}`);
+  }
+  if (s.pricing.log.length > HISTORY_LIMIT) s.pricing.log.splice(0, s.pricing.log.length - HISTORY_LIMIT);
+  notify(s, 'adapt', changed.length ? `💲 Автоцены (${store.name}): ${changed.join(', ')}` : `💲 Автоцены (${store.name}): за ${s.pricing.periodDays} дн. менять нечего.`);
+}
+
+export function setPricingParams(s: GameState, patch: Partial<Pick<GameState['pricing'], 'enabled' | 'periodDays' | 'stepPct' | 'maxMarkup'>>) {
+  const pr = s.pricing;
+  if (patch.enabled !== undefined) {
+    pr.enabled = patch.enabled;
+    notify(s, 'adapt', patch.enabled ? `💲 Автоцены включены. Решение — раз в ${pr.periodDays} дн. по накопленным продажам.` : '💲 Автоцены выключены. Данные продолжают копиться.');
+  }
+  if (patch.periodDays !== undefined) pr.periodDays = Math.min(60, Math.max(1, Math.floor(patch.periodDays)));
+  if (patch.stepPct !== undefined) pr.stepPct = Math.min(30, Math.max(1, patch.stepPct));
+  if (patch.maxMarkup !== undefined) pr.maxMarkup = Math.min(5, Math.max(1.3, patch.maxMarkup));
+}
+
+export function resetPricing(s: GameState) {
+  const enabled = s.pricing.enabled;
+  s.pricing = { ...defaultPricing(), enabled };
+  notify(s, 'adapt', '💲 Автоцены сброшены: период наблюдения начат заново, журнал изменений цен очищен. Текущие цены и проведённые операции не изменились.');
 }
 
 // ---------- Адаптация ----------

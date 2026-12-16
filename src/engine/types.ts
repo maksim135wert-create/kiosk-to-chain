@@ -137,7 +137,7 @@ export interface DayState {
   queue: Customer[];
   idx: number;
   stats: Record<string, StoreDayStats>;
-  demand: Record<string, Record<string, { sold: number; lost: number }>>;
+  demand: Record<string, Record<string, { sold: number; lost: number; refused: number }>>;
   recent: CustomerResult[]; // для анимации сцены
   sim: boolean; // идёт генерация потока операций
 }
@@ -159,6 +159,29 @@ export interface Notice {
   text: string;
 }
 
+export interface PriceChange {
+  id: number;
+  day: number;
+  storeId: string;
+  productId: string;
+  before: number;
+  after: number;
+  sold: number; // продано за период наблюдения
+  refusedPct: number; // доля отказов «дорого» за период, %
+  reason: string;
+}
+
+/** Автоматическая корректировка цен по накопленным продажам. */
+export interface AutoPricing {
+  enabled: boolean;
+  periodDays: number; // сколько дней копить данные перед решением
+  stepPct: number; // на сколько % менять цену за раз
+  maxMarkup: number; // потолок цены: закупочная × maxMarkup
+  window: Record<string, { days: number; byProduct: Record<string, { sold: number; refused: number }> }>; // storeId -> накопленное
+  log: PriceChange[];
+  nextId: number;
+}
+
 export interface GameState {
   version: number;
   day: number;
@@ -172,6 +195,7 @@ export interface GameState {
   automationLog: AutomationEvent[];
   nextAutoEventId: number;
   adaptation: Adaptation;
+  pricing: AutoPricing;
   dayState: DayState;
   daySummaries: DaySummary[];
   totals: { revenue: number }; // накопленная выручка — условие перехода этапов

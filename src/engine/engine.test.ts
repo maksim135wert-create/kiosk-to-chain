@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { produce } from 'immer';
 import {
   addRule, createInitialState, endDay, expand, forecastOf, nextStepInfo, processNextCustomer,
-  purchase, resetAdaptation, runDayInstant, simulateDays, startDay, withdraw,
+  purchase, resetAdaptation, runDayInstant, setPrice, setPricingParams, simulateDays, spentOfDay, startDay, withdraw,
 } from './engine';
 import { periodTotals, reconcile } from './reports';
 import type { GameState } from './types';
+import { productById } from './config';
 
 const fresh = () => createInitialState(42);
 const allOk = (s: GameState) => reconcile(s).every((c) => c.ok);
@@ -62,6 +63,19 @@ describe('закупка и продажа', () => {
   it('нельзя превысить вместимость полки', () => {
     const s = fresh();
     expect(purchase(s, 's1', 'water', 41).ok).toBe(false);
+  });
+});
+
+describe('потрачено за день', () => {
+  it('учитывает ручные закупки, автозаказы, аренду и зарплату', () => {
+    const s = fresh();
+    purchase(s, 's1', 'water', 10); // 900
+    addRule(s, { enabled: true, storeId: 's1', productId: 'gum', mode: 'fixed', threshold: 5, orderQty: 35, triggerDays: 1, coverDays: 3 });
+    expect(spentOfDay(s, 1).total).toBe(900);
+    runDayInstant(s); // + аренда 400 + автозаказ 35 × 120
+    const sp = spentOfDay(s, 1);
+    expect(sp).toEqual({ purchases: 900 + 35 * 120, expenses: 400, total: 900 + 35 * 120 + 400 });
+    expect(s.daySummaries[0].purchases + s.daySummaries[0].expenses).toBe(sp.total);
   });
 });
 
@@ -126,6 +140,52 @@ describe('адаптация', () => {
     const water = forecastOf(s, 's1', 'water').value;
     const gum = forecastOf(s, 's1', 'gum').value;
     expect(water).toBeGreaterThan(gum);
+  });
+});
+
+describe('автоцены', () => {
+  const setup = (enabled: boolean) => {
+    const s = fresh();
+    addRule(s, { enabled: true, storeId: 's1', productId: 'all', mode: 'forecast', threshold: 0, orderQty: 0, triggerDays: 1, coverDays: 3 });
+    for (const pid of ['water', 'bread', 'chips', 'gum']) setPrice(s, 's1', pid, Math.round(productById(pid).cost * 1.5)); // дёшево — отказов нет
+    setPricingParams(s, { enabled, periodDays: 10 });
+    return s;
+  };
+
+  it('ждёт период, потом поднимает цену лидеру продаж; прошлые продажи не меняются', () => {
+    const s = setup(true);
+    const water0 = s.stores[0].stock.water.price;
+    simulateDays(s, 9);
+    expect(s.stores[0].stock.water.price).toBe(water0); // данных ещё мало — ничего не трогаем
+    simulateDays(s, 1);
+    expect(s.stores[0].stock.water.price).toBeGreaterThan(water0);
+    const ch = s.pricing.log.find((c) => c.productId === 'water')!;
+    expect(ch).toMatchObject({ day: 10, before: water0 });
+    expect(s.pricing.log.some((c) => c.productId === 'gum' && c.after > c.before)).toBe(false); // жвачка не лидер
+    expect(s.pricing.window.s1.days).toBe(0); // начался новый период наблюдения
+    // все продажи воды за первые 10 дней остались по старой цене
+    const waterPrices = s.ops.filter((o) => o.type === 'sale' && o.day <= 10).flatMap((o) => o.items).filter((i) => i.productId === 'water').map((i) => i.unitPrice);
+    expect(waterPrices.length).toBeGreaterThan(0);
+    expect(new Set(waterPrices)).toEqual(new Set([water0]));
+    simulateDays(s, 1);
+    expect(s.ops.filter((o) => o.type === 'sale' && o.day === 11).flatMap((o) => o.items).find((i) => i.productId === 'water')?.unitPrice).toBe(ch.after);
+  });
+
+  it('снижает цену, если слишком много отказов «дорого»', () => {
+    const s = setup(true);
+    setPrice(s, 's1', 'water', 400); // вдвое дороже комфортной
+    simulateDays(s, 10);
+    const ch = s.pricing.log.find((c) => c.productId === 'water')!;
+    expect(ch.after).toBeLessThan(400);
+  });
+
+  it('выключенные автоцены не меняют цены, но данные копятся', () => {
+    const s = setup(false);
+    const prices = JSON.stringify(s.stores[0].stock);
+    simulateDays(s, 5);
+    expect(s.pricing.window.s1.days).toBe(5);
+    expect(Object.values(s.stores[0].stock).map((i) => i.price)).toEqual(Object.values(JSON.parse(prices)).map((i: any) => i.price));
+    expect(s.pricing.log).toHaveLength(0);
   });
 });
 

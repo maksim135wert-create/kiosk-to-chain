@@ -1,5 +1,5 @@
 import { compressToUTF16, decompressFromUTF16 } from 'lz-string';
-import { STATE_VERSION, createInitialState } from './engine';
+import { STATE_VERSION, createInitialState, defaultPricing } from './engine';
 import type { GameState } from './types';
 
 // Состояние сжимается lz-string: журнал из тысяч операций занимает в 5–8 раз меньше места.
@@ -13,6 +13,8 @@ export function loadGame(): GameState | null {
     if (!json) return null;
     const s = JSON.parse(json) as GameState;
     if (s.version !== STATE_VERSION) return null;
+    s.pricing ??= defaultPricing(); // сохранения до появления автоцен
+    for (const byP of Object.values(s.dayState.demand ?? {})) for (const d of Object.values(byP)) d.refused ??= 0;
     // Незавершённый день после перезапуска продолжается с того же покупателя
     return s;
   } catch {

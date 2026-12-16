@@ -5,6 +5,7 @@ import { capacityLeft, fmt, forecastOf, nextStepInfo, notify, purchase, setPrice
 import type { CustomerResult, Store } from '../engine/types';
 import type { TabId } from '../App';
 import { StoreSwitcher } from './common';
+import { PricingPanel } from './PricingPanel';
 
 export function StoreTab({ goTo, openOp }: { goTo: (t: TabId) => void; openOp: (id: number) => void }) {
   const { game } = useGame();
@@ -19,6 +20,7 @@ export function StoreTab({ goTo, openOp }: { goTo: (t: TabId) => void; openOp: (
 
   return (
     <div className="store-layout">
+      <div className="main-col">
       <section className="card scene-card">
         <div className="card-head">
           <StoreSwitcher value={store.id} onChange={setStoreId} />
@@ -33,6 +35,8 @@ export function StoreTab({ goTo, openOp }: { goTo: (t: TabId) => void; openOp: (
         )}
         <Scene store={store} selected={productId} onSelect={setProductId} />
       </section>
+      <PricingPanel store={store} />
+      </div>
 
       <aside className="side">
         <PurchasePanel store={store} productId={productId} onProduct={setProductId} />
@@ -65,6 +69,8 @@ function Scene({ store, selected, onSelect }: { store: Store; selected: string; 
   const recent = ds.recent.filter((r) => r.storeId === store.id).slice(-6);
   const items = Object.entries(store.stock);
   const isOpen = ds.inProgress;
+  const lastAutoChange: Record<string, { up: boolean; day: number }> = {};
+  for (const c of game.pricing.log) if (c.storeId === store.id) lastAutoChange[c.productId] = { up: c.after > c.before, day: c.day };
 
   return (
     <div className={`scene ${store.type} ${isOpen ? 'open' : 'closed'}`}>
@@ -85,13 +91,19 @@ function Scene({ store, selected, onSelect }: { store: Store; selected: string; 
             const pct = (it.qty / cfg.capacityPerProduct) * 100;
             const f = forecastOf(game, store.id, pid).value;
             const low = it.qty === 0 ? 'empty' : it.qty < f ? 'low' : '';
+            const auto = lastAutoChange[pid];
             return (
               <button key={pid} className={`shelf-item ${low} ${selected === pid ? 'sel' : ''}`} onClick={() => onSelect(pid)} title={p.name}>
                 <span className="shelf-emoji">{it.qty > 0 ? p.emoji : '∅'}</span>
                 <span className="shelf-name">{p.name}</span>
                 <span className="shelf-qty">{it.qty} шт</span>
                 <span className="shelf-bar"><i style={{ width: `${pct}%` }} /></span>
-                <span className="shelf-price">{fmt(it.price)}</span>
+                <span className="shelf-price">
+                  {fmt(it.price)}
+                  {auto && it.price && (
+                    <span className={auto.up ? 'good-text' : 'bad-text'} title={`Автоцены, день ${auto.day}`}> {auto.up ? '▲' : '▼'}</span>
+                  )}
+                </span>
               </button>
             );
           })}

@@ -99,3 +99,10 @@ export const newStoreCost = (storeCount: number) =>
 export const ADAPTATION_DEFAULTS = { alpha: 0.3, prior: 4 };
 export const HISTORY_LIMIT = 3000;
 export const CUSTOMER_EMOJIS = ['🧑', '👩', '👨', '👵', '👴', '🧒', '👱‍♀️', '🧔', '👩‍🦱', '🧑‍🦰'];
+
+// Автоцены: лидер продаж = продано ≥ LEADER_FACTOR × среднее по точке
+export const PRICING_DEFAULTS = { enabled: false, periodDays: 20, stepPct: 5, maxMarkup: 2.5 };
+export const PRICING_LEADER_FACTOR = 1.2;
+export const PRICING_RAISE_MAX_REFUSED = 0.2; // поднимаем, только если «дорого» говорят < 20% желающих
+export const PRICING_LOWER_MIN_REFUSED = 0.4; // снижаем, если «дорого» говорят > 40%
+export const PRICING_MIN_MARKUP = 1.2;
