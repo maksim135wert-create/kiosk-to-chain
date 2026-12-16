@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useGame } from '../game';
 import { ADAPTATION_DEFAULTS, productById } from '../engine/config';
 import { forecastOf, resetAdaptation, setAdaptationParams } from '../engine/engine';
-import { StoreSwitcher, storeName } from './common';
+import { ConfirmButton, StoreSwitcher, storeName } from './common';
 
 export function AdaptationTab() {
   const { game, act } = useGame();
@@ -86,18 +86,16 @@ export function AdaptationTab() {
             Сохранить параметры
           </button>
           <div className="divider" />
-          <button
+          <ConfirmButton
             className="btn danger wide"
-            onClick={() => {
-              if (confirm('Сбросить адаптацию? Прогнозы и параметры вернутся к начальным. Журнал операций не изменится.')) {
-                act((d) => resetAdaptation(d));
-                setAlpha(ADAPTATION_DEFAULTS.alpha);
-                setPrior(ADAPTATION_DEFAULTS.prior);
-              }
+            label="↺ Сбросить адаптацию"
+            question="Прогнозы и параметры вернутся к начальным, журнал не изменится. Сбросить?"
+            onConfirm={() => {
+              act((d) => resetAdaptation(d));
+              setAlpha(ADAPTATION_DEFAULTS.alpha);
+              setPrior(ADAPTATION_DEFAULTS.prior);
             }}
-          >
-            ↺ Сбросить адаптацию
-          </button>
+          />
           <p className="small muted">Параметры и прогнозы хранятся вместе с сохранением игры (localStorage, ключ <code>kiosk-to-chain:save</code>, поле <code>adaptation</code>).</p>
         </div>
       </div>

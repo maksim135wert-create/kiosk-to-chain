@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useGame } from '../game';
 import { productById } from '../engine/config';
 import type { OpType, Operation } from '../engine/types';
@@ -77,3 +78,21 @@ export function Pager({ page, pages, onPage }: { page: number; pages: number; on
 
 export const storeName = (stores: { id: string; name: string }[], id: string | null) =>
   id ? stores.find((s) => s.id === id)?.name ?? id : 'Бизнес целиком';
+
+/** Кнопка с подтверждением внутри страницы (window.confirm блокируется в некоторых окружениях). */
+export function ConfirmButton({ className, label, question, onConfirm }: { className?: string; label: string; question: string; onConfirm: () => void }) {
+  const [ask, setAsk] = useState(false);
+  if (!ask)
+    return (
+      <button className={className} onClick={() => setAsk(true)}>
+        {label}
+      </button>
+    );
+  return (
+    <span className="confirm">
+      <span className="small">{question}</span>
+      <button className="btn small danger" onClick={() => { setAsk(false); onConfirm(); }}>Да</button>
+      <button className="btn small" onClick={() => setAsk(false)}>Нет</button>
+    </span>
+  );
+}

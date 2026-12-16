@@ -298,3 +298,6 @@ input[type='range'] { accent-color: var(--adapt); }
   .money-split { grid-template-columns: 1fr; }
   .money-arrow { transform: rotate(90deg); text-align: center; }
 }
+
+.confirm { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.footer .confirm { margin-left: auto; }

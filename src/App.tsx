@@ -12,6 +12,7 @@ import { AdaptationTab } from './components/AdaptationTab';
 import { GrowthTab } from './components/GrowthTab';
 import { MoneyDialog, SimulateDialog } from './components/Dialogs';
 import { Toasts } from './components/Toasts';
+import { ConfirmButton } from './components/common';
 
 export type TabId = 'store' | 'products' | 'ops' | 'report' | 'auto' | 'adapt' | 'growth';
 
@@ -178,18 +179,16 @@ function Shell() {
           {saveInfo.ok ? `💾 Прогресс сохранён в браузере (${(saveInfo.bytes / 1024).toFixed(0)} КБ)` : `⚠️ Не удалось сохранить: ${saveInfo.error}`}
         </span>
         <span>Операций в журнале: {game.ops.length.toLocaleString('ru-RU')}</span>
-        <button
+        <ConfirmButton
           className="link"
-          onClick={() => {
-            if (confirm('Начать новую игру? Весь прогресс, журнал и параметры адаптации будут удалены.')) {
-              clearSave();
-              setRunning(false);
-              replace(newGame());
-            }
+          label="Новая игра"
+          question="Удалить весь прогресс, журнал и адаптацию?"
+          onConfirm={() => {
+            clearSave();
+            setRunning(false);
+            replace(newGame());
           }}
-        >
-          Новая игра
-        </button>
+        />
       </footer>
 
       {dialog === 'sim' && <SimulateDialog onClose={() => setDialog(null)} afterRun={() => setTab('report')} />}
