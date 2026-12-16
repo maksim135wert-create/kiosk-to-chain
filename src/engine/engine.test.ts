@@ -72,7 +72,7 @@ describe('потрачено за день', () => {
     purchase(s, 's1', 'water', 10); // 900
     addRule(s, { enabled: true, storeId: 's1', productId: 'gum', mode: 'fixed', threshold: 5, orderQty: 35, triggerDays: 1, coverDays: 3 });
     expect(spentOfDay(s, 1).total).toBe(900);
-    runDayInstant(s); // + аренда 400 + автозаказ 35 × 120
+    runDayInstant(s); // утром автозаказ 35 × 120, вечером аренда 400
     const sp = spentOfDay(s, 1);
     expect(sp).toEqual({ purchases: 900 + 35 * 120, expenses: 400, total: 900 + 35 * 120 + 400 });
     expect(s.daySummaries[0].purchases + s.daySummaries[0].expenses).toBe(sp.total);
@@ -93,26 +93,28 @@ describe('деньги владельца', () => {
 });
 
 describe('автоматизация', () => {
-  it('правило заказывает товар при низком остатке и пишет журнал', () => {
+  it('правило срабатывает утром при открытии дня, до покупателей, и пишет журнал', () => {
     const s = fresh();
     addRule(s, { enabled: true, storeId: 's1', productId: 'water', mode: 'fixed', threshold: 5, orderQty: 20, triggerDays: 1, coverDays: 3 });
-    runDayInstant(s);
+    startDay(s);
+    expect(s.dayState.idx).toBe(0); // покупатели ещё не приходили
     const ev = s.automationLog[0];
-    expect(ev.status).toBe('ok');
-    expect(ev.ordered).toBe(20);
+    expect(ev).toMatchObject({ status: 'ok', ordered: 20, day: 1 });
     const op = s.ops.find((o) => o.id === ev.opId)!;
-    expect(op.source).toBe('auto');
-    expect(op.ruleId).toBe('R1');
+    expect(op).toMatchObject({ source: 'auto', ruleId: 'R1', day: 1 });
     expect(s.stores[0].stock.water.qty).toBe(20);
+    expect(spentOfDay(s, 1).purchases).toBe(20 * 90); // входит в «потрачено сегодня»
+    endDay(s);
+    expect(s.daySummaries[0].autoOrders).toBe(1);
   });
 
-  it('при нехватке денег автозаказ частичный, затем пропускается', () => {
+  it('при нехватке денег автозаказ частичный', () => {
     const s = fresh();
-    withdraw(s, 7000); // в кассе 1000
+    withdraw(s, 7000); // в кассе 1000 → хватает на 11 шт. воды по 90
     addRule(s, { enabled: true, storeId: 's1', productId: 'water', mode: 'fixed', threshold: 5, orderQty: 40, triggerDays: 1, coverDays: 3 });
-    runDayInstant(s); // аренда 400 → касса 600 → хватает на 6 шт.
+    startDay(s);
     expect(s.automationLog[0].status).toBe('partial');
-    expect(s.automationLog[0].ordered).toBe(6);
+    expect(s.automationLog[0].ordered).toBe(11);
     expect(s.cash).toBeGreaterThanOrEqual(0);
   });
 });

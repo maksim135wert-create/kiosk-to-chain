@@ -13,6 +13,7 @@ export function loadGame(): GameState | null {
     if (!json) return null;
     const s = JSON.parse(json) as GameState;
     if (s.version !== STATE_VERSION) return null;
+    s.dayState.autoOrders ??= 0;
     s.pricing ??= defaultPricing(); // сохранения до появления автоцен
     for (const byP of Object.values(s.dayState.demand ?? {})) for (const d of Object.values(byP)) d.refused ??= 0;
     // Незавершённый день после перезапуска продолжается с того же покупателя

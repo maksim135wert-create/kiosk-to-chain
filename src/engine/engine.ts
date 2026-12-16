@@ -61,7 +61,7 @@ const round2 = (x: number) => Math.round(x * 100) / 100;
 
 // ---------- Создание ----------
 function emptyDayState(): DayState {
-  return { inProgress: false, queue: [], idx: 0, stats: {}, demand: {}, recent: [], sim: false };
+  return { inProgress: false, queue: [], idx: 0, stats: {}, demand: {}, recent: [], sim: false, autoOrders: 0 };
 }
 
 function makeStore(id: string, name: string, type: StoreType, day: number): Store {
@@ -260,6 +260,9 @@ export function startDay(s: GameState) {
   }
   ds.queue = queue;
   s.dayState = ds;
+  // Утренняя автопоставка: правила срабатывают при открытии дня, до прихода покупателей,
+  // поэтому их закупки попадают в расходы этого же дня
+  ds.autoOrders = runAutomation(s);
 }
 
 /** Обслужить следующего покупателя. Возвращает null, если очередь закончилась. */
@@ -334,12 +337,10 @@ export function endDay(s: GameState) {
   if (s.cash < 0) notify(s, 'error', `Кассовый разрыв: ${fmt(s.cash)}. Закупки и вывод денег заблокированы, пока касса не станет положительной.`);
   // 2. Адаптация прогноза спроса (влияет только на будущие решения)
   updateForecasts(s);
-  // 3. Автоматизация
-  const autoCount = runAutomation(s);
-  // 4. Автоцены (меняют цены только на будущие продажи)
+  // 3. Автоцены (меняют цены только на будущие продажи)
   runAutoPricing(s);
-  // 5. Итоги дня
-  // Все операции текущего дня, включая ручные закупки до открытия и автозаказы вечером
+  // 4. Итоги дня
+  // Все операции текущего дня: утренние автозаказы, ручные закупки, продажи, расходы
   const dayOps = opsOfDay(s, s.day);
   const st = Object.values(ds.stats);
   s.daySummaries.push({
@@ -350,7 +351,7 @@ export function endDay(s: GameState) {
     customers: st.reduce((a, x) => a + x.customers, 0),
     served: st.reduce((a, x) => a + x.served, 0),
     lostNoStock: st.reduce((a, x) => a + x.lostNoStock, 0),
-    autoOrders: autoCount,
+    autoOrders: ds.autoOrders,
   });
   const sum = s.daySummaries[s.daySummaries.length - 1];
   notify(
@@ -566,7 +567,7 @@ export function ruleNeed(s: GameState, r: Rule, store: Store, productId: string)
 
 function runAutomation(s: GameState): number {
   let count = 0;
-  const done = new Set<string>(); // одна позиция — один автозаказ за вечер (первое правило выигрывает)
+  const done = new Set<string>(); // одна позиция — один автозаказ за утро (первое правило выигрывает)
   for (const r of s.rules) {
     if (!r.enabled) continue;
     for (const { store, productId } of ruleTargets(s, r)) {
@@ -619,7 +620,7 @@ export function addRule(s: GameState, rule: Omit<Rule, 'id'>): { ok: boolean; er
   let n = 1;
   while (s.rules.some((r) => r.id === `R${n}`)) n++;
   s.rules.push({ ...rule, id: `R${n}` });
-  notify(s, 'success', `Правило R${n} добавлено. Оно проверяется в конце каждого дня.`);
+  notify(s, 'success', `Правило R${n} добавлено. Оно срабатывает каждое утро при открытии дня.`);
   return { ok: true };
 }
 

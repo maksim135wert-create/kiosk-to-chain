@@ -140,6 +140,7 @@ export interface DayState {
   demand: Record<string, Record<string, { sold: number; lost: number; refused: number }>>;
   recent: CustomerResult[]; // для анимации сцены
   sim: boolean; // идёт генерация потока операций
+  autoOrders: number; // сколько автозаказов было утром
 }
 
 export interface DaySummary {

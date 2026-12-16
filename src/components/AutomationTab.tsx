@@ -23,9 +23,9 @@ export function AutomationTab({ openOp }: { openOp: (id: number) => void }) {
       <div className="card">
         <div className="card-title">⚙️ Правила автозаказа <span className="muted small">({game.rules.length} из {max} на этапе «{STAGES[game.stage].label}»)</span></div>
         <p className="small muted">
-          Правила проверяются в конце каждого дня, после аренды и зарплаты. Если правило срабатывает, создаётся операция «Поставка» с пометкой ⚙️.
+          Правила проверяются каждое утро при открытии дня, до прихода покупателей. Утренние закупки входят в «Потрачено сегодня». Если правило срабатывает, создаётся операция «Поставка» с пометкой ⚙️.
           Если денег не хватает, заказывается столько, сколько можно оплатить; если не хватает даже на 1 шт., заказ пропускается и это видно в журнале ниже.
-          Одна позиция заказывается не больше одного раза за вечер (выигрывает правило выше в списке).
+          Одна позиция заказывается не больше одного раза за утро (выигрывает правило выше в списке).
         </p>
         {game.rules.length === 0 && <div className="hint-box">Правил пока нет. Добавьте первое — например, «если воды меньше 5 шт., заказать 20».</div>}
         <div className="rules">
@@ -99,7 +99,7 @@ export function AutomationTab({ openOp }: { openOp: (id: number) => void }) {
 
 function RuleCard({ rule }: { rule: Rule }) {
   const { game, act } = useGame();
-  // Предпросмотр: что правило сделает сегодня вечером при текущих остатках
+  // Предпросмотр: что правило сделает при следующем открытии дня при текущих остатках
   const preview = ruleTargets(game, rule)
     .map(({ store, productId }) => ({ store, productId, need: ruleNeed(game, rule, store, productId) }))
     .filter((x) => x.need.trigger);
@@ -119,8 +119,8 @@ function RuleCard({ rule }: { rule: Rule }) {
       <div className="small muted">
         Сработало {fired.length} раз, потрачено {fmt(spent)}.{' '}
         {preview.length
-          ? `Если закрыть день сейчас — сработает для: ${preview.map((x) => `${productById(x.productId).emoji}×${x.need.wanted}`).join(', ')}`
-          : 'При текущих остатках сегодня вечером не сработает.'}
+          ? `Утром при открытии дня сработает для: ${preview.map((x) => `${productById(x.productId).emoji}×${x.need.wanted}`).join(', ')}`
+          : 'При текущих остатках утром не сработает.'}
       </div>
     </div>
   );
