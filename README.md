@@ -221,6 +221,13 @@ src/
 | ![](docs/screenshots/04-products.png) Товары | ![](docs/screenshots/11-owner-money.png) Деньги владельца |
 | ![](docs/screenshots/12-mobile-store.png) Телефон: магазин | ![](docs/screenshots/13-mobile-report.png) Телефон: отчёт |
 
+### Из живой игры (день 92, сеть из 5 точек)
+
+| | |
+|---|---|
+| ![](docs/screenshots/14-play-chain-store.png) Магазин в сети: полки, «Потрачено сегодня», закупка по прогнозу | ![](docs/screenshots/15-play-automation.png) Одно правило на все точки: 363 срабатывания |
+| ![](docs/screenshots/16-play-growth.png) Все этапы пройдены, результат по каждой точке | |
+
 ## История работы с AI
 
 Проект сделан вместе с Claude (claude.ai) в одном диалоге: выбор задания, проектирование, код, тесты, проверка баланса, скриншоты, README. Переписка лежит в [`docs/ai-history/chat.md`](docs/ai-history/chat.md), краткий порядок работы — в [`docs/ai-history/README.md`](docs/ai-history/README.md). Служебная часть, не относящаяся к разработке (загрузка на GitHub, экспорт чата), из истории убрана.
