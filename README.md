@@ -2,6 +2,8 @@
 
 Браузерная игра-симулятор: игрок начинает с ларька у остановки, закупает товар, назначает цены, обслуживает покупателей, перестраивает ларёк в магазин и открывает сеть. Под игрой работает настоящий учёт: журнал операций, остатки по точкам, отчёт за период, сверка итогов, правила автозаказа и адаптивный прогноз спроса.
 
+**▶ Играть онлайн:** https://maksim135wert-create.github.io/kiosk-to-chain/
+
 ![Ларёк в начале дня](docs/screenshots/02-kiosk-day.png)
 
 ## Запуск
@@ -18,7 +20,7 @@ npm run build:single   # один самодостаточный index.html в d
 
 Внешних сервисов, ключей и платных API нет. Всё работает в браузере, прогресс хранится в `localStorage`.
 
-**Работающая версия.** В репозитории есть workflow `.github/workflows/pages.yml`: после пуша в `main` и включения GitHub Pages (Settings → Pages → Source: GitHub Actions) игра публикуется по адресу `https://<логин>.github.io/<репозиторий>/`.
+**Работающая версия.** В репозитории есть workflow `.github/workflows/pages.yml`: после пуша в `main` и включения GitHub Pages (Settings → Pages → Source: GitHub Actions) игра публикуется по адресу https://maksim135wert-create.github.io/kiosk-to-chain/
 
 ## Как проверить (по пунктам задания)
 
